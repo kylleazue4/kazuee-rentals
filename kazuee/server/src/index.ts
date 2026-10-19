@@ -25,6 +25,7 @@ const pool = new Pool({ connectionString: databaseUrl, ssl: { rejectUnauthorized
 pool.on("error", (error) => console.error("Database connection problem:", error.message));
 
 const app = express();
+app.set("trust proxy", 1);
 
 // Standard security headers.
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
