@@ -1,0 +1,96 @@
+import type { ComponentProps } from "react";
+import { VehiclesNotice } from "../components/VehiclesNotice";
+import { useEffect, useState } from "react";
+import { Badge } from "../components/Badge";
+import { Button } from "../components/Button";
+import { Header } from "../components/Header";
+import { Icon } from "../components/Icon";
+import { Logo } from "../components/Logo";
+import { DeliveryPicker, type DeliveryChoice } from "../components/DeliveryPicker";
+import { ReviewBlock } from "../components/ReviewBlock";
+import { SectionTitle } from "../components/SectionTitle";
+import { useCars } from "../lib/vehicles";
+import { addDays, dayCount, fmtRange, parseDay, peso } from "../lib/helpers";
+import { apiGet, apiPost } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { pickupLabel, shortCity, useSettings } from "../lib/settings";
+import { bookingToRow } from "../lib/bookings";
+import type { BookingData, Dates, Go } from "../types";
+
+function BookingView({ go, authenticated, onLogout, carIndex, dates, setDates, onSubmit }: { go: Go; authenticated: boolean; onLogout: () => void; carIndex: number; dates: Dates; setDates: (d: Dates) => void; onSubmit: () => void }) {
+  const { profile } = useAuth();
+  const settings = useSettings();
+  const cars = useCars();
+  const car = cars[carIndex];
+  const [step, setStep] = useState(1);
+  const [done, setDone] = useState<string[] | null>(null);
+  const [mode, setMode] = useState<"pickup" | "delivery">("delivery");
+  const [delivery, setDelivery] = useState<DeliveryChoice | null>(null);
+  const days = dayCount(dates.start, dates.end);
+  const rental = days * car.rate;
+  const fee = mode === "delivery" ? (delivery?.fee ?? 0) : 0;
+  const total = rental + fee;
+  const range = days > 0 ? fmtRange(dates.start, dates.end) : "";
+  const year = parseDay(dates.start).getFullYear();
+  const where = mode === "delivery" ? (delivery?.label ?? "") : pickupLabel(settings);
+  const [availability, setAvailability] = useState<"checking" | "available" | "unavailable" | "unknown">("checking");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+
+  // Ask the server whether this car is free on the chosen dates.
+  useEffect(() => {
+    if (days === 0) return;
+    let cancelled = false;
+    setAvailability("checking");
+    apiGet<{ available: boolean }>(`/api/vehicles/${car.id}/availability?start=${dates.start}&end=${dates.end}`)
+      .then((r) => { if (!cancelled) setAvailability(r.available ? "available" : "unavailable"); })
+      .catch(() => { if (!cancelled) setAvailability("unknown"); });
+    return () => { cancelled = true; };
+  }, [car.id, dates.start, dates.end, days]);
+
+  const datesOk = days > 0 && car.status !== "UNAVAILABLE" && availability !== "unavailable" && days <= settings.maxRentalDays;
+
+  // The browser only sends WHICH car, the dates and the delivery spot. The server works out the price.
+  const submit = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    setSubmitError("");
+    try {
+      const booking = await apiPost<BookingData>("/api/bookings", {
+        vehicleId: car.id,
+        startDate: dates.start,
+        endDate: dates.end,
+        fulfillment: mode === "delivery" ? "DELIVERY" : "PICKUP",
+        delivery: mode === "delivery" && delivery ? { lat: delivery.lat, lng: delivery.lng, label: delivery.label, city: delivery.city } : undefined,
+        paymentMethod: "IN_PERSON",
+      });
+      setDone(bookingToRow(booking, pickupLabel(settings)));
+      onSubmit();
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "Something went wrong. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  if (!authenticated) {
+    return <div><Header go={go} dark={false} authenticated={false} onLogout={onLogout} /><main className="access-denied"><div className="modal-icon"><Icon name="shield" size={28} /></div><div className="eyebrow">Customer access</div><div className="display-sm">LOGIN REQUIRED</div><p>Please sign in before continuing to a rental request.</p><div className="confirmation-actions"><Button onClick={() => go("login")} icon="arrow">Login</Button><Button kind="secondary" onClick={() => go("register")}>Create account</Button><Button kind="ghost" onClick={() => go("fleet")}>Back to our cars</Button></div></main></div>;
+  }
+  if (done) return <div className="confirmation"><Logo /><div className="success-ring"><Icon name="check" size={42} /></div><div className="eyebrow">Request received</div><div className="display-md">RENTAL REQUEST<br />SUBMITTED!</div><p>Your request has been sent to Kazuee Car Rentals. Please wait for administrator approval.</p><div className="confirmation-card"><div><small>Booking ID</small><strong>{done[0]}</strong></div><div><small>Vehicle</small><strong>{done[2]}</strong></div><div><small>Rental dates</small><strong>{done[3]}, {year}</strong></div><div><small>Location</small><strong>{done[4]}</strong></div><div><small>Total amount</small><strong>{done[5]}</strong></div><Badge>PENDING APPROVAL</Badge></div><div className="confirmation-actions"><Button onClick={() => go("bookingStatus")}>View booking status</Button><Button kind="secondary" onClick={() => go("fleet")}>Back to our cars</Button></div></div>;
+  return <div><Header go={go} dark={false} authenticated={authenticated} onLogout={onLogout} /><main className="booking-page">
+    <div className="booking-top"><div><div className="eyebrow">Rental request</div><div className="display-md">BOOK YOUR DRIVE</div></div><button onClick={() => go("fleet")}><Icon name="x" /> Exit booking</button></div>
+    <div className="progress">{["Vehicle", "Dates", "Location", "Review", "Confirmation"].map((name, i) => <button className={i + 1 <= step ? "active" : ""} onClick={() => i < 4 && i + 1 <= step && setStep(i + 1)} key={name}><span>0{i + 1}</span><strong>{name}</strong></button>)}</div>
+    {step === 1 && <div className="step-content"><SectionTitle eyebrow="Step 01" title="YOUR SELECTED VEHICLE" /><div className="selected-car"><img src={car.image} alt="" /><div><Badge>{car.status}</Badge><div className="display-sm">{car.brand} {car.model}</div><p>{car.type} · {car.year} · {car.color}</p><strong>{peso(car.rate)} <span>/ day</span></strong></div></div><div className="step-actions"><Button kind="secondary" onClick={() => go("fleet")}>Change vehicle</Button><Button onClick={() => setStep(2)} disabled={car.status === "UNAVAILABLE"} icon="arrow">Continue to dates</Button></div></div>}
+    {step === 2 && <div className="step-content narrow"><SectionTitle eyebrow="Step 02" title="SELECT YOUR DATES" body="Choose when your Negros journey begins." /><div className="form-card"><div className="date-row"><label>Start date<input type="date" min={addDays(0)} value={dates.start} onChange={(e) => setDates({ start: e.target.value, end: dates.end < e.target.value ? e.target.value : dates.end })} /></label><label>End date<input type="date" min={dates.start} value={dates.end} onChange={(e) => setDates({ ...dates, end: e.target.value })} /></label></div><div className="price-lines"><p><span>Rental duration</span><strong>{days} {days === 1 ? "day" : "days"}</strong></p><p><span>Daily rate</span><strong>{peso(car.rate)}</strong></p><p className="total"><span>Estimated total</span><strong>{peso(rental)}</strong></p></div>{days > settings.maxRentalDays ? <small className="form-error">Rentals can be at most {settings.maxRentalDays} days. Please contact us for longer rentals.</small> : days === 0 || car.status === "UNAVAILABLE" ? <small className="form-error">Please choose valid start and end dates.</small> : availability === "unavailable" ? <small className="form-error">Sorry, this car is already booked for some of those dates. Please choose other dates.</small> : availability === "checking" ? <small className="demo-note">Checking availability...</small> : <div className="available-callout"><Icon name="check" /><div><strong>Available for your selected dates</strong><span>Your vehicle is ready to reserve.</span></div></div>}</div><div className="step-actions"><Button kind="secondary" onClick={() => setStep(1)}>Back</Button><Button onClick={() => setStep(3)} disabled={!datesOk} icon="arrow">Continue to location</Button></div></div>}
+    {step === 3 && <div className="step-content map-step"><SectionTitle eyebrow="Step 03" title="WHERE SHOULD WE DELIVER YOUR CAR?" body="Collect from our Talisay office, or have your car delivered to a requested location." /><div className="choice-row">
+      <button className={mode === "pickup" ? "selected" : ""} onClick={() => setMode("pickup")}><Icon name="car" /><span><small>Option 01</small><strong>Pickup at Kazuee</strong><em>{mode === "pickup" ? "Selected · " : ""}{shortCity(settings)} office</em></span>{mode === "pickup" && <i><Icon name="check" /></i>}</button>
+      <button className={mode === "delivery" ? "selected" : ""} onClick={() => setMode("delivery")}><Icon name="route" /><span><small>Option 02</small><strong>Request delivery</strong><em>{mode === "delivery" ? (delivery ? `Selected · ${delivery.label}` : "Choose a spot on the map") : "Choose a delivery location"}</em></span>{mode === "delivery" && <i><Icon name="check" /></i>}</button>
+    </div>{mode === "delivery" && <DeliveryPicker onChange={setDelivery} />}<div className="step-actions"><Button kind="secondary" onClick={() => setStep(2)}>Back</Button><Button onClick={() => setStep(4)} disabled={mode === "delivery" && !delivery} icon="arrow">Review booking</Button></div></div>}
+    {step === 4 && <div className="step-content review-step"><SectionTitle eyebrow="Step 04" title="REVIEW YOUR REQUEST" body="Please confirm the details below before submitting." /><div className="review-grid"><div className="review-main"><ReviewBlock title="Customer" rows={[["Name", profile?.fullName ?? ""], ["Phone", profile?.phone || "—"], ["Email", profile?.email ?? ""]]} /><ReviewBlock title="Vehicle" rows={[["Model", `${car.brand} ${car.model}`], ["Daily rate", peso(car.rate)], ["Rental period", `${range}, ${year} · ${days} ${days === 1 ? "day" : "days"}`]]} /><ReviewBlock title="Pickup / Delivery" rows={[["From", pickupLabel(settings)], ["To", mode === "delivery" ? where : `Pickup at our ${shortCity(settings)} office`], ["Estimated distance", mode === "delivery" ? `${delivery?.distanceKm ?? "—"} km` : "—"]]} /><section className="review-block"><div className="eyebrow">Payment method</div><div className="choice-row payment-choice"><button className="selected"><Icon name="location" /><span><small>Option 01</small><strong>Pay in person</strong><em>Cash or bank transfer at pickup or delivery</em></span><i><Icon name="check" /></i></button><button disabled><Icon name="shield" /><span><small>Option 02</small><strong>Pay online</strong><em>Coming soon</em></span></button></div></section></div><aside className="summary"><div className="eyebrow">Price summary</div><img src={car.image} alt="" /><p><span>Rental fee</span><strong>{peso(rental)}</strong></p><p><span>Delivery fee</span><strong>{peso(fee)}</strong></p><p className="total"><span>Total amount</span><strong>{peso(total)}</strong></p><small>You will pay in person. Online payment is coming soon. This request is subject to management approval.</small>{submitError && <p className="form-error" role="alert">{submitError}</p>}<Button onClick={submit} disabled={submitting} icon="arrow">{submitting ? "Submitting..." : "Submit rental request"}</Button></aside></div><div className="step-actions"><Button kind="secondary" onClick={() => setStep(3)}>Back to location</Button></div></div>}
+  </main></div>;
+}
+
+export function Booking(props: ComponentProps<typeof BookingView>) {
+  const cars = useCars();
+  if (!cars[props.carIndex]) return <VehiclesNotice go={props.go} authenticated={props.authenticated} onLogout={props.onLogout} />;
+  return <BookingView {...props} />;
+}

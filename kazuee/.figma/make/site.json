@@ -1,0 +1,10 @@
+{
+  "description": "Premium vehicle rental platform offering luxury supercar bookings with geospatial pickup and delivery across Negros Occidental for tourists and admins.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
