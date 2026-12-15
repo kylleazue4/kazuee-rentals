@@ -99,3 +99,43 @@ adminSettingsRouter.get("/changes", async (_req, res) => {
     fail(res, 500, "Could not load the change history.");
   }
 });
+
+
+// Payment method configuration (QR images are stored in Supabase Storage; only URLs and toggles live here).
+const PAYMENT_KEYS = ["payment_gcash_url", "payment_maya_url", "payment_gcash_enabled", "payment_maya_enabled", "payment_card_enabled", "payment_in_person_enabled"] as const;
+const PAYMENT_DEFAULTS: Record<(typeof PAYMENT_KEYS)[number], string> = {
+  payment_gcash_url: "", payment_maya_url: "", payment_gcash_enabled: "true", payment_maya_enabled: "true", payment_card_enabled: "true", payment_in_person_enabled: "true",
+};
+async function readPaymentMethods() {
+  const rows = await prisma.setting.findMany({ where: { key: { in: [...PAYMENT_KEYS] } } });
+  const values = { ...PAYMENT_DEFAULTS };
+  for (const row of rows) if (PAYMENT_KEYS.includes(row.key as typeof PAYMENT_KEYS[number])) values[row.key as typeof PAYMENT_KEYS[number]] = row.value;
+  return {
+    gcash: { imageUrl: values.payment_gcash_url, enabled: values.payment_gcash_enabled === "true" },
+    maya: { imageUrl: values.payment_maya_url, enabled: values.payment_maya_enabled === "true" },
+    cardEnabled: values.payment_card_enabled === "true",
+    inPersonEnabled: values.payment_in_person_enabled === "true",
+  };
+}
+adminSettingsRouter.get("/payment-methods", async (_req, res) => {
+  try { res.json(await readPaymentMethods()); }
+  catch (error) { console.error("Could not load payment settings:", error); fail(res, 500, "Could not load payment settings."); }
+});
+adminSettingsRouter.put("/payment-methods", async (req, res) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const gcash = body.gcash as Record<string, unknown> | undefined;
+    const maya = body.maya as Record<string, unknown> | undefined;
+    const url = (v: unknown) => typeof v === "string" && v.length <= 2048 && (v === "" || (v.startsWith("https://") && v.includes("/storage/v1/object/public/payment-qr/")));
+    if (!url(gcash?.imageUrl) || !url(maya?.imageUrl) || typeof gcash?.enabled !== "boolean" || typeof maya?.enabled !== "boolean" || typeof body.cardEnabled !== "boolean" || typeof body.inPersonEnabled !== "boolean") {
+      fail(res, 400, "Invalid payment settings. Please use valid Supabase payment QR image URLs and enabled switches."); return;
+    }
+    const values: Record<string, string> = {
+      payment_gcash_url: String(gcash?.imageUrl ?? ""), payment_maya_url: String(maya?.imageUrl ?? ""),
+      payment_gcash_enabled: String(gcash!.enabled), payment_maya_enabled: String(maya!.enabled),
+      payment_card_enabled: String(body.cardEnabled), payment_in_person_enabled: String(body.inPersonEnabled),
+    };
+    await prisma.$transaction(Object.entries(values).map(([key, value]) => prisma.setting.upsert({ where: { key }, update: { value }, create: { key, value } })));
+    res.json(await readPaymentMethods());
+  } catch (error) { console.error("Could not save payment settings:", error); fail(res, 500, "Could not save payment settings."); }
+});

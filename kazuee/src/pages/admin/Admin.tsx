@@ -8,6 +8,7 @@ import { Table } from "../../components/admin/Table";
 import { DeliveriesPanel } from "./DeliveriesPanel";
 import { PaymentsPanel } from "./PaymentsPanel";
 import { SettingsPanel } from "./SettingsPanel";
+import { PaymentSettingsPanel } from "./PaymentSettingsPanel";
 import { pickupLabel, useSettings } from "../../lib/settings";
 import { apiGet, apiPatch } from "../../lib/api";
 import { bookingToRow } from "../../lib/bookings";
@@ -69,5 +70,6 @@ export function Admin({ onLogout }: { onLogout: () => void }) {
     {section === "Live Vehicle Tracking" && <LiveTrackingPanel />}
     {section === "Reports" && <Reports />}
     {section === "Settings" && <SettingsPanel />}
+    {section === "Payment Settings" && <PaymentSettingsPanel />}
   </main></div>;
 }
