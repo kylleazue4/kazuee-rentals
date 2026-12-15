@@ -1,6 +1,7 @@
 import { Router, type Response } from "express";
 import { requireUser, type AuthUser } from "../lib/auth";
 import { prisma } from "../lib/prisma";
+import { licenseSummary } from "../lib/license";
 
 export const meRouter = Router();
 
@@ -18,8 +19,16 @@ const toMe = (u: AuthUser) => ({
 });
 
 // GET /api/me : who is logged in, and are they a customer or an admin?
-meRouter.get("/", requireUser, (req, res) => {
-  res.json(toMe(req.user!));
+// The answer also includes the customer's license status, so the website can show "pending", "approved" or "rejected".
+const fullMe = async (u: AuthUser) => ({ ...toMe(u), license: await licenseSummary(u.id) });
+
+meRouter.get("/", requireUser, async (req, res) => {
+  try {
+    res.json(await fullMe(req.user!));
+  } catch (error) {
+    console.error("Could not load profile:", error instanceof Error ? error.message : error);
+    fail(res, 500, "Could not load your profile.");
+  }
 });
 
 // PUT /api/me : change your OWN name, phone and address.
@@ -45,7 +54,7 @@ meRouter.put("/", requireUser, async (req, res) => {
       where: { id: req.user!.id },
       data: { fullName, phone: phone || null, address: address || null },
     });
-    res.json(toMe(updated));
+    res.json(await fullMe(updated));
   } catch (error) {
     console.error("Could not update profile:", error instanceof Error ? error.message : error);
     fail(res, 500, "Could not save your profile.");

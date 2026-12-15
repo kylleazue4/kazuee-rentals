@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
+import { LicenseForm } from "../components/LicenseForm";
 import { Logo } from "../components/Logo";
 import { useAuth } from "../lib/auth";
 import { notify } from "../lib/helpers";
-import type { Go } from "../types";
+import type { Go, Me } from "../types";
 
 type Mode = "login" | "register" | "admin" | "forgot" | "reset";
 
@@ -12,7 +13,7 @@ type Mode = "login" | "register" | "admin" | "forgot" | "reset";
 const passwordProblem = (password: string) =>
   password.length < 10 || !/[A-Za-z]/.test(password) || !/\d/.test(password) ? "Use at least 10 characters, with both letters and digits." : "";
 
-export function AuthPage({ mode, go, onSignIn }: { mode: Mode; go: Go; onSignIn: () => void }) {
+export function AuthPage({ mode, go, onSignIn }: { mode: Mode; go: Go; onSignIn: (me?: Me) => void }) {
   const admin = mode === "admin";
   const register = mode === "register";
   const forgot = mode === "forgot";
@@ -28,9 +29,10 @@ export function AuthPage({ mode, go, onSignIn }: { mode: Mode; go: Go; onSignIn:
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [step, setStep] = useState<1 | 2>(1); // registration: 1 = account, 2 = driver's license
 
   const submit = async () => {
-    if (busy) return;
+    if (busy || (register && step === 2)) return; // step 2 has its own button
     setError("");
     if (!auth.configured) { setError("This website is missing its Supabase settings (see .env.local)."); return; }
     if (!reset && !/^\S+@\S+\.\S+$/.test(email.trim())) { setError("Please enter a valid email address."); return; }
@@ -52,12 +54,12 @@ export function AuthPage({ mode, go, onSignIn }: { mode: Mode; go: Go; onSignIn:
         go("fleet");
       } else if (register) {
         const me = await auth.signUp({ email: email.trim(), password, fullName: `${firstName.trim()} ${lastName.trim()}`, phone: phone.trim(), address: address.trim() });
-        if (me) onSignIn();
+        if (me) setStep(2);
         else { notify("Please check your email to confirm your account, then log in."); go("login"); }
       } else {
         const me = await auth.signIn(email.trim(), password);
         if (admin && me.role !== "ADMIN") { await auth.signOut(); setError("This account is not an administrator."); }
-        else onSignIn();
+        else onSignIn(me);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
@@ -66,13 +68,13 @@ export function AuthPage({ mode, go, onSignIn }: { mode: Mode; go: Go; onSignIn:
     }
   };
 
-  const title = admin ? "ADMINISTRATOR ACCESS" : register ? "CREATE YOUR KAZUEE ACCOUNT" : forgot ? "FORGOT YOUR PASSWORD?" : reset ? "SET A NEW PASSWORD" : "WELCOME BACK";
+  const title = admin ? "ADMINISTRATOR ACCESS" : register ? (step === 2 ? "ADD YOUR DRIVER'S LICENSE" : "CREATE YOUR KAZUEE ACCOUNT") : forgot ? "FORGOT YOUR PASSWORD?" : reset ? "SET A NEW PASSWORD" : "WELCOME BACK";
   const subtitle = admin ? "Sign in to manage Kazuee rental operations."
-    : register ? "Join Kazuee and reserve your next exceptional drive."
+    : register ? (step === 2 ? "Step 2 of 2. We check every renter's license before a rental is approved." : "Join Kazuee and reserve your next exceptional drive.")
     : forgot ? "Enter your email and we will send you a link to reset your password."
     : reset ? "Choose a new password for your account."
     : "Sign in to book your dream car.";
-  const eyebrow = admin ? "Kazuee management portal" : register ? "Customer registration" : forgot || reset ? "Account recovery" : "Customer access";
+  const eyebrow = admin ? "Kazuee management portal" : register ? `Customer registration · Step ${step} of 2` : forgot || reset ? "Account recovery" : "Customer access";
   const button = admin ? "Administrator login" : register ? "Create account" : forgot ? "Send reset link" : reset ? "Save new password" : "Sign in";
 
   return <div className="auth-page">
@@ -83,7 +85,7 @@ export function AuthPage({ mode, go, onSignIn }: { mode: Mode; go: Go; onSignIn:
         <div className="eyebrow">{eyebrow}</div>
         <div className="display-sm">{title}</div>
         <p>{subtitle}</p>
-        {sent ? <p className="demo-note">If an account exists for that email, a reset link is on its way. Please check your inbox.</p> : <>
+        {sent ? <p className="demo-note">If an account exists for that email, a reset link is on its way. Please check your inbox.</p> : register && step === 2 ? <LicenseForm onDone={() => onSignIn()} /> : <>
         <div className="auth-fields">
           {register && <div className="field-row"><label>First name<input placeholder="Juan" value={firstName} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" /></label><label>Last name<input placeholder="Dela Cruz" value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="family-name" /></label></div>}
           {!reset && <label>{admin ? "Administrator email" : "Email"}<input type="email" placeholder={admin ? "admin@kazuee.ph" : "you@email.com"} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></label>}

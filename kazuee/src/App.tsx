@@ -8,6 +8,8 @@ import { bookingToRow } from "./lib/bookings";
 import { addDays } from "./lib/helpers";
 import { readPage, sectionIds } from "./lib/routes";
 import { About } from "./pages/About";
+import { LicenseBanner } from "./components/LicenseBanner";
+import { LicensePage } from "./pages/License";
 import { AuthPage } from "./pages/AuthPage";
 import { Booking } from "./pages/Booking";
 import { Details } from "./pages/Details";
@@ -15,13 +17,13 @@ import { Fleet } from "./pages/Fleet";
 import { Home } from "./pages/Home";
 import { Admin } from "./pages/admin/Admin";
 import { CustomerPage } from "./pages/customer/CustomerPage";
-import type { BookingData, Dates, Go, Page, Section } from "./types";
+import type { BookingData, Me, Dates, Go, Page, Section } from "./types";
 
 export default function App() {
   const cars = useCars();
   const settings = useSettings();
   const [page, setPage] = useState<Page>(readPage);
-  const { loading: authLoading, profile, signOut } = useAuth();
+  const { loading: authLoading, profile, signOut, refreshProfile } = useAuth();
   const authenticated = profile !== null;
   const isAdmin = profile?.role === "ADMIN"; // the role comes from our database, via the server
   const [carIndex, setCarIndex] = useState(0);
@@ -36,6 +38,9 @@ export default function App() {
       .then(setMyBookings)
       .catch((error) => setMyBookingsError(error instanceof Error ? error.message : "Could not load your bookings."));
   };
+  useEffect(() => {
+    if (profile?.role === "CUSTOMER" && profile.license?.status !== "APPROVED") refreshProfile();
+  }, [page]);
   useEffect(() => {
     if (authenticated) loadMine();
     else setMyBookings(null);
@@ -62,7 +67,8 @@ export default function App() {
   };
 
   const mine = myBookings && myBookings.length > 0 ? bookingToRow(myBookings[0], pickupLabel(settings)) : null;
-  const signIn = () => go("fleet");
+  // A customer with no license on file is taken straight to the license page after logging in.
+  const signIn = (me?: Me) => go(me && me.role === "CUSTOMER" && !me.license ? "license" : "fleet");
   const logout = async () => { await signOut(); go("home"); };
   const adminSignIn = () => go("admin");
   const adminLogout = logout;
@@ -71,6 +77,8 @@ export default function App() {
   if (authLoading) return <main className="access-denied"><div className="eyebrow">One moment</div><div className="display-sm">LOADING</div></main>;
 
   return <>
+    {profile?.role === "CUSTOMER" && !["login", "register", "adminLogin", "forgotPassword", "resetPassword", "license", "admin"].includes(page) && <LicenseBanner go={go} license={profile.license} />}
+    {page === "license" && <LicensePage go={go} authenticated={authenticated} onLogout={logout} />}
     {page === "home" && <Home go={go} authenticated={authenticated} onLogout={logout} />}
     {page === "fleet" && <Fleet go={go} authenticated={authenticated} onLogout={logout} />}
     {page === "details" && <Details go={go} authenticated={authenticated} onLogout={logout} carIndex={carIndex} dates={dates} setDates={setDates} />}

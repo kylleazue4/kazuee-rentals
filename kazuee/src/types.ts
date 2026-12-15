@@ -1,4 +1,4 @@
-export type Page = "home" | "fleet" | "details" | "booking" | "login" | "register" | "bookingStatus" | "deliveryStatus" | "transactions" | "profile" | "adminLogin" | "admin" | "about" | "forgotPassword" | "resetPassword";
+export type Page = "home" | "fleet" | "details" | "booking" | "login" | "register" | "bookingStatus" | "deliveryStatus" | "transactions" | "profile" | "adminLogin" | "admin" | "about" | "forgotPassword" | "resetPassword" | "license";
 
 export type Section = "locations" | "howItWorks" | "contact";
 
@@ -45,6 +45,10 @@ export type BookingData = {
   id: string;
   code: string;
   customerName: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  customerAddress?: string;
+  customerCity?: string;
   vehicle: { id: string; brand: string; model: string };
   startDate: string;
   endDate: string;
@@ -60,7 +64,7 @@ export type BookingData = {
   balance: number;
   paymentStatus: "UNPAID" | "PARTIAL" | "PAID";
   payments: PaymentData[];
-  delivery: { locationName: string; city: string; latitude: number; longitude: number; distanceKm: number; status: string } | null;
+  delivery: { locationName: string; city: string; latitude: number; longitude: number; distanceKm: number; status: string; deliveredAt?: string | null } | null;
 };
 
 // A customer as sent by the server (GET /api/admin/customers).
@@ -72,6 +76,7 @@ export type PaymentData = {
   amount: number;
   method: "IN_PERSON" | "ONLINE";
   notes: string;
+  providerReference?: string;
   status: "PENDING" | "PAID" | "FAILED" | "REFUNDED";
   paidAt: string | null;
   createdAt: string;
@@ -87,6 +92,19 @@ export type Me = {
   city: string | null;
   role: "CUSTOMER" | "ADMIN";
   createdAt: string;
+  license: LicenseSummary | null;
+};
+
+// Where a customer's driver's license stands (GET /api/me). The number is partly hidden.
+export type LicenseSummary = {
+  id: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  origin: "LOCAL" | "FOREIGN";
+  maskedNumber: string;
+  expiryDate: string;
+  expired: boolean;
+  rejectionReason: string | null;
+  submittedAt: string;
 };
 
 // Public business details, as sent by the server (GET /api/settings).

@@ -1,6 +1,7 @@
 import { Router, type Response } from "express";
 import { prisma } from "../lib/prisma";
 import { requireUser } from "../lib/auth";
+import { licenseProblemFor } from "../lib/license";
 import { loadSettings } from "../lib/settings";
 import { DeliveryError, quoteDelivery } from "../lib/delivery";
 import { include, loadMany, toApi } from "../lib/bookingDto";
@@ -24,6 +25,30 @@ bookingsRouter.get("/mine", async (req, res) => {
   }
 });
 
+
+// GET /api/bookings/:code/tracking : only the customer who owns this active delivery can see its GPS.
+bookingsRouter.get("/:code/tracking", async (req, res) => {
+  try {
+    const booking = await prisma.booking.findFirst({
+      where: { code: req.params.code, customerId: req.user!.id, fulfillment: "DELIVERY" },
+      select: { id: true, vehicleId: true, delivery: { select: { status: true } } },
+    });
+    if (!booking || !booking.delivery) { fail(res, 404, "That delivery could not be found."); return; }
+    if (booking.delivery.status !== "IN_PROGRESS") { res.json({ available: false, status: booking.delivery.status }); return; }
+    const location = await prisma.vehicleLocation.findUnique({ where: { vehicleId: booking.vehicleId } });
+    if (!location) { res.json({ available: false, status: booking.delivery.status }); return; }
+    const ageMs = Date.now() - location.updatedAt.getTime();
+    const fresh = location.isTracking && ageMs <= 30000;
+    res.json({
+      available: true, isLive: fresh, latitude: Number(location.latitude), longitude: Number(location.longitude),
+      accuracy: location.accuracy, updatedAt: location.updatedAt.toISOString(), status: booking.delivery.status,
+    });
+  } catch (error) {
+    console.error("Could not load customer delivery tracking:", error instanceof Error ? error.message : error);
+    fail(res, 500, "Could not load delivery tracking.");
+  }
+});
+
 // POST /api/bookings : create a rental request. The SERVER works out the price, never the browser.
 bookingsRouter.post("/", async (req, res) => {
   try {
@@ -39,8 +64,18 @@ bookingsRouter.post("/", async (req, res) => {
     const maxDays = Number(settings.max_rental_days);
     if (days > maxDays) { fail(res, 400, `Rentals can be at most ${maxDays} days. Please contact us for longer rentals.`); return; }
 
+    // No approved license, no rental. This is checked HERE, so skipping the website does not skip the rule.
+    const licenseProblem = await licenseProblemFor(req.user!, end);
+    if (licenseProblem) { fail(res, 403, licenseProblem); return; }
+
     if (body.fulfillment !== "PICKUP" && body.fulfillment !== "DELIVERY") { fail(res, 400, "Please choose pickup or delivery."); return; }
-    if (body.paymentMethod !== "IN_PERSON") { fail(res, 400, "Online payment is not available yet. Please choose to pay in person."); return; }
+    if (body.paymentMethod !== "IN_PERSON" && body.paymentMethod !== "ONLINE") { fail(res, 400, "Please choose a valid payment method."); return; }
+    const online = body.paymentMethod === "ONLINE";
+    const onlineBody = (body.onlinePayment ?? {}) as Record<string, unknown>;
+    const provider = onlineBody.provider;
+    if (online && !["GCASH", "MAYA", "CARD"].includes(String(provider))) { fail(res, 400, "Please choose GCash, Maya, or card for the demo payment."); return; }
+    const providerReference = typeof onlineBody.referenceNumber === "string" ? onlineBody.referenceNumber.trim().slice(0, 60) : "";
+    if (online && (provider === "GCASH" || provider === "MAYA") && !providerReference) { fail(res, 400, "A demo reference number is required for GCash or Maya."); return; }
     if (!isUuid(body.vehicleId)) { fail(res, 400, "Please choose a car."); return; }
 
     const vehicle = await prisma.vehicle.findUnique({ where: { id: body.vehicleId } });
@@ -95,10 +130,23 @@ bookingsRouter.post("/", async (req, res) => {
             deliveryFee,
             total: rentalFee + deliveryFee,
             fulfillment: body.fulfillment,
-            paymentMethod: "IN_PERSON",
+            paymentMethod: online ? "ONLINE" : "IN_PERSON",
             ...(delivery
               ? { delivery: { create: { locationName: deliveryLabel, city: deliveryCity, latitude: delivery.lat, longitude: delivery.lng, distanceKm: delivery.distanceKm, fee: delivery.fee } } }
               : {}),
+            ...(online ? {
+              payments: {
+                create: {
+                  code: `KZP-${start.getUTCFullYear()}-${String((await prisma.payment.count({ where: { code: { startsWith: `KZP-${start.getUTCFullYear()}-` } } })) + attempt + 1).padStart(4, "0")}`,
+                  amount: rentalFee + deliveryFee,
+                  method: "ONLINE",
+                  status: "PAID",
+                  providerReference: provider === "CARD" ? `DEMO-CARD-${Date.now()}` : providerReference,
+                  notes: `${provider === "GCASH" ? "GCash" : provider === "MAYA" ? "Maya" : "Credit / Debit Card"} (DEMO - SIMULATED)`,
+                  paidAt: new Date(),
+                },
+              },
+            } : {}),
           },
           include,
         });

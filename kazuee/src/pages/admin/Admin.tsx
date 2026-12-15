@@ -16,6 +16,8 @@ import { notify } from "../../lib/helpers";
 import { AdminDashboard } from "./AdminDashboard";
 import { Reports } from "./Reports";
 import { VehicleManagement } from "./VehicleManagement";
+import { LicenseVerificationPanel } from "./LicenseVerificationPanel";
+import { LiveTrackingPanel } from "./LiveTrackingPanel";
 import type { BookingData, CustomerData, IconName } from "../../types";
 
 export function Admin({ onLogout }: { onLogout: () => void }) {
@@ -63,6 +65,8 @@ export function Admin({ onLogout }: { onLogout: () => void }) {
     {section === "Booking Management" && <><div className="management-head"><div><div className="display-sm">BOOKING MANAGEMENT</div><p>Review and manage all rental requests.</p></div><Button onClick={() => notify("Exporting needs the backend (Phase 4).")}>Export bookings</Button></div><div className="tab-row">{tabs.map((t) => <button className={t === tab ? "active" : ""} onClick={() => setTab(t)} key={t}>{t === "All" ? t : `${t} ${count(t)}`}</button>)}</div><Table title="Rental requests" rows={rows} onStatus={setStatus} /></>}
     {section === "Delivery Management" && <DeliveriesPanel bookings={bookings ?? []} onChanged={replaceBooking} />}
     {section === "Transaction Management" && <PaymentsPanel bookings={bookings ?? []} onChanged={replaceBooking} />}
+    {section === "License Verification" && <LicenseVerificationPanel />}
+    {section === "Live Vehicle Tracking" && <LiveTrackingPanel />}
     {section === "Reports" && <Reports />}
     {section === "Settings" && <SettingsPanel />}
   </main></div>;

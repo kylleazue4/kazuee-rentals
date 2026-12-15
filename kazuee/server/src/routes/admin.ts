@@ -1,6 +1,8 @@
 import { Router, type Response } from "express";
 import { prisma } from "../lib/prisma";
 import { requireAdmin, requireUser } from "../lib/auth";
+import { adminLicensesRouter } from "./adminLicenses";
+import { adminTrackingRouter } from "./adminTracking";
 import { adminReportsRouter } from "./adminReports";
 import { adminSettingsRouter } from "./adminSettings";
 import { adminVehiclesRouter } from "./adminVehicles";
@@ -13,6 +15,8 @@ adminRouter.use(requireUser, requireAdmin);
 adminRouter.use("/vehicles", adminVehiclesRouter);
 adminRouter.use("/settings", adminSettingsRouter);
 adminRouter.use("/reports", adminReportsRouter);
+adminRouter.use("/licenses", adminLicensesRouter);
+adminRouter.use("/tracking", adminTrackingRouter);
 
 const fail = (res: Response, status: number, error: string) => { res.status(status).json({ error }); };
 
@@ -203,7 +207,17 @@ adminRouter.patch("/bookings/:code/delivery", async (req, res) => {
       fail(res, 409, `The delivery is ${booking.delivery.status.toLowerCase().replace("_", " ")}, so it cannot be changed to ${status.toLowerCase().replace("_", " ")}.`);
       return;
     }
-    const updated = await prisma.booking.update({ where: { id: booking.id }, data: { delivery: { update: { status } } }, include });
+    const updated = await prisma.$transaction(async (tx) => {
+      const changed = await tx.booking.update({
+        where: { id: booking.id },
+        data: { delivery: { update: { status, ...(status === "COMPLETED" ? { deliveredAt: new Date() } : {}) } } },
+        include,
+      });
+      if (status === "COMPLETED") {
+        await tx.vehicleLocation.updateMany({ where: { vehicleId: booking.vehicleId, isTracking: true }, data: { isTracking: false } });
+      }
+      return changed;
+    });
     res.json(toApi(updated));
   } catch (error) {
     console.error("Could not update delivery:", error instanceof Error ? error.message : error);

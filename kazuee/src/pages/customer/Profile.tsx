@@ -15,6 +15,8 @@ export function Profile() {
   if (!profile) return null;
 
   const [firstName, ...rest] = profile.fullName.split(" ");
+  const license = profile.license;
+  const licenseText = !license ? "Not submitted yet" : license.status === "APPROVED" ? (license.expired ? "Expired" : `Approved · valid until ${license.expiryDate}`) : license.status === "PENDING" ? "Under review" : "Not approved";
   const registered = new Date(profile.createdAt).toLocaleDateString("en-US", { month: "long", day: "2-digit", year: "numeric" });
 
   const startEditing = () => {
@@ -62,7 +64,7 @@ export function Profile() {
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="modal-actions"><Button onClick={save} disabled={saving} icon="arrow">{saving ? "Saving..." : "Save changes"}</Button><Button kind="ghost" onClick={() => setEditing(false)}>Cancel</Button></div>
     </> : <>
-      <div className="profile-fields">{[["First name", firstName], ["Last name", rest.join(" ") || "—"], ["Email", profile.email], ["Phone", profile.phone || "—"], ["Address", profile.address || "—"], ["Registration date", registered]].map((x) => <div key={x[0]}><small>{x[0]}</small><strong>{x[1]}</strong></div>)}</div>
+      <div className="profile-fields">{[["First name", firstName], ["Last name", rest.join(" ") || "—"], ["Email", profile.email], ["Phone", profile.phone || "—"], ["Address", profile.address || "—"], ["Registration date", registered], ["Driver's license", licenseText]].map((x) => <div key={x[0]}><small>{x[0]}</small><strong>{x[1]}</strong></div>)}</div>
       <Button kind="secondary" onClick={changePassword}>Change password</Button>
     </>}
   </section>;

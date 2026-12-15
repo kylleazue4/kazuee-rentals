@@ -15,6 +15,7 @@ type AuthState = {
   sendReset: (email: string) => Promise<void>;
   setNewPassword: (password: string) => Promise<void>;
   updateProfile: (input: { fullName: string; phone: string; address: string }) => Promise<Me>;
+  refreshProfile: () => Promise<Me | null>;
 };
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -89,7 +90,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return me;
   };
 
-  return <AuthContext.Provider value={{ loading, configured: supabaseConfigured, profile, signIn, signUp, signOut, sendReset, setNewPassword, updateProfile }}>{children}</AuthContext.Provider>;
+  // Asks the server again who this is (used to pick up a new license decision).
+  const refreshProfile: AuthState["refreshProfile"] = async () => {
+    try { return await fetchProfile(); } catch { return null; }
+  };
+
+  return <AuthContext.Provider value={{ loading, configured: supabaseConfigured, profile, signIn, signUp, signOut, sendReset, setNewPassword, updateProfile, refreshProfile }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthState {

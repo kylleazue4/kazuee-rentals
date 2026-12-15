@@ -8,7 +8,7 @@ export function Header({ go, dark = true, authenticated = false, onLogout }: { g
   const [open, setOpen] = useState(false);
   const to = (target: Page | Section) => { setOpen(false); go(target); };
   const links: [string, Page | Section][] = [["Our Cars", "fleet"], ["About Us", "about"], ["Contact", "contact"]];
-  const account: [string, Page][] = [["My Booking", "bookingStatus"], ["My Delivery", "deliveryStatus"], ["Transactions", "transactions"], ["Profile", "profile"]];
+  const account: [string, Page][] = [["My Booking", "bookingStatus"], ["My Delivery", "deliveryStatus"], ["Transactions", "transactions"], ["Profile", "profile"], ["My License", "license"]];
   return <header className={`header ${dark ? "" : "header-solid"}`}>
     <button className="logo-button" onClick={() => go("home")} aria-label="Kazuee Car Rentals home"><Logo /></button>
     <nav className="nav">{links.map(([label, target]) => <button key={label} onClick={() => go(target)}>{label}</button>)}</nav>

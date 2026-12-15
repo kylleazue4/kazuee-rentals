@@ -71,7 +71,7 @@ export function PaymentsPanel({ bookings, onChanged }: { bookings: BookingData[]
   const icons: IconName[] = ["chart", "check", "clock", "shield"];
 
   return <>
-    <div className="management-head"><div><div className="display-sm">TRANSACTION MANAGEMENT</div><p>Record payments received in person. Online payment arrives later.</p></div></div>
+    <div className="management-head"><div><div className="display-sm">TRANSACTION MANAGEMENT</div><p>Review simulated online payments and record payments received in person.</p></div></div>
     <div className="stats compact">{stats.map((x, i) => <Stat key={x[0]} label={x[0]} value={x[1]} note={x[2]} icon={icons[i]} />)}</div>
 
     <section className="table-card"><div className="table-title"><div className="display-sm">BOOKINGS & BALANCES</div></div><div className="table-scroll"><table>
@@ -84,10 +84,10 @@ export function PaymentsPanel({ bookings, onChanged }: { bookings: BookingData[]
     </table></div>{eligible.length === 0 && <div className="record-note">No approved bookings yet. Payments can be recorded once a booking is approved.</div>}</section>
 
     <section className="table-card"><div className="table-title"><div className="display-sm">PAYMENT HISTORY</div></div><div className="table-scroll"><table>
-      <thead><tr>{["Payment ID", "Booking ID", "Customer", "Date", "Amount", "Paid by", "Status", "Action"].map((x) => <th key={x}>{x}</th>)}</tr></thead>
+      <thead><tr>{["Payment ID", "Booking ID", "Customer", "Date", "Amount", "Method", "Reference", "Status", "Action"].map((x) => <th key={x}>{x}</th>)}</tr></thead>
       <tbody>{history.map(({ p, b }) => <tr key={p.code}>
-        <td><strong>{p.code}</strong></td><td>{b.code}</td><td>{b.customerName}</td><td>{p.paidAt ?? "—"}</td><td>{peso(p.amount)}</td><td>{p.notes || "—"}</td><td><Badge>{p.status}</Badge></td>
-        <td>{p.status === "PAID" ? <button className="row-action" onClick={() => refund(p.code)}>Refund</button> : "—"}</td>
+        <td><strong>{p.code}</strong></td><td>{b.code}</td><td>{b.customerName}</td><td>{p.paidAt ?? "—"}</td><td>{peso(p.amount)}</td><td>{p.notes || (p.method === "ONLINE" ? "Online" : "In person")}</td><td>{p.providerReference || "—"}</td><td><Badge>{p.status}</Badge></td>
+        <td>{p.status === "PAID" && !p.notes?.includes("DEMO") ? <button className="row-action" onClick={() => refund(p.code)}>Refund</button> : p.notes?.includes("DEMO") ? "Demo" : "—"}</td>
       </tr>)}</tbody>
     </table></div>{history.length === 0 && <div className="record-note">No payments recorded yet.</div>}</section>
 

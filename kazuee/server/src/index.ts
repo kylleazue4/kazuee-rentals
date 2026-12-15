@@ -6,6 +6,7 @@ import rateLimit from "express-rate-limit";
 import { Pool } from "pg";
 import { adminRouter } from "./routes/admin";
 import { deliveryRouter } from "./routes/delivery";
+import { licensesRouter } from "./routes/licenses";
 import { meRouter } from "./routes/me";
 import { settingsRouter } from "./routes/settings";
 import { bookingsRouter } from "./routes/bookings";
@@ -38,12 +39,17 @@ app.use(express.json({ limit: "100kb" }));
 // When the server goes online behind a host, "trust proxy" must be set too (Phase 7).
 const limitOptions = { windowMs: 15 * 60 * 1000, standardHeaders: "draft-7" as const, legacyHeaders: false };
 const readLimiter = rateLimit({ ...limitOptions, limit: 1000, message: { error: "Too many requests. Please try again in a few minutes." } });
-const writeLimiter = rateLimit({ ...limitOptions, limit: 100, message: { error: "Too many changes in a short time. Please try again in a few minutes." } });
+const writeLimiter = rateLimit({ ...limitOptions, limit: 100, skip: (req) => req.path === "/admin/tracking/location", message: { error: "Too many changes in a short time. Please try again in a few minutes." } });
+// GPS sends frequent small updates, so it has its own bounded limit instead of the normal form-write limit.
+const trackingLocationLimiter = rateLimit({ ...limitOptions, limit: 400, message: { error: "Too many GPS updates. Please wait a few minutes before trying again." } });
 app.use("/api", readLimiter);
 app.use("/api", (req, res, next) => (["GET", "HEAD", "OPTIONS"].includes(req.method) ? next() : writeLimiter(req, res, next)));
 
 // Who am I?
 app.use("/api/me", meRouter);
+
+// Driver's license submission (customers)
+app.use("/api/licenses", licensesRouter);
 
 // Public business details and delivery rate
 app.use("/api/settings", settingsRouter);
@@ -57,6 +63,7 @@ app.use("/api/bookings", bookingsRouter);
 app.use("/api/delivery", deliveryRouter);
 
 // Admin (login + ADMIN role required)
+app.use("/api/admin/tracking/location", trackingLocationLimiter);
 app.use("/api/admin", adminRouter);
 
 // 1. Is the server running?
