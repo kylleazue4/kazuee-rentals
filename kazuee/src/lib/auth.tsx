@@ -40,17 +40,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    // When the page opens, pick up an existing login (so refreshing does not log you out).
+    // Register the listener before reading the session so recovery events cannot be missed.
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") setProfile(null);
+      if (event === "PASSWORD_RECOVERY") window.location.hash = "/resetPassword";
+    });
+
+    // Supabase exchanges the one-time PKCE code from the reset email for a recovery session.
     supabase.auth.getSession().then(async ({ data }) => {
       if (data.session) {
         try { await fetchProfile(); } catch { /* server is off or the session is no longer valid */ }
       }
       if (active) setLoading(false);
+    }).catch(() => {
+      if (active) setLoading(false);
     });
-    const { data } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_OUT") setProfile(null);
-      if (event === "PASSWORD_RECOVERY") window.location.hash = "/resetPassword";
-    });
+
     return () => { active = false; data.subscription.unsubscribe(); };
   }, []);
 
@@ -73,7 +78,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const sendReset: AuthState["sendReset"] = async (email) => {
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+    // Include the app's hash route in the redirect so the SPA opens the reset form,
+    // rather than its default homepage, after Supabase verifies the email link.
+    const redirectTo = `${window.location.origin}/#/resetPassword`;
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
     if (error) throw new Error(friendly(error.message));
   };
 
